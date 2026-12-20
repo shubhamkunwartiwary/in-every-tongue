@@ -56,7 +56,7 @@ function BloomIcon() {
 function ReplayIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" />
         <path d="M5 4.6v4.3h4.3" />
       </g>
@@ -176,7 +176,7 @@ export default function App() {
         ref={canvasRef}
         className="stage"
         role="img"
-        aria-label="A three-dimensional rose with pink petals made from the words I love you in 117 languages, with a green stem and leaves. Drag to turn it and scroll to move closer."
+        aria-label="A three-dimensional rose with pink petals made from the words I love you in 117 languages, with a green stem and leaves. Drag to turn it, scroll to move closer where you point, and right-drag to pan."
       />
 
       <div className="stage-glow" aria-hidden="true" />
@@ -199,8 +199,8 @@ export default function App() {
         aria-hidden="true"
       >
         <MouseIcon />
-        <span className="hint-long">Drag to turn. Scroll to move closer.</span>
-        <span className="hint-short">Drag to turn. Pinch to zoom.</span>
+        <span className="hint-long">Drag to turn. Scroll to zoom. Right-drag to pan.</span>
+        <span className="hint-short">Drag to turn. Pinch to zoom. Two-finger drag to pan.</span>
       </div>
 
       <section
