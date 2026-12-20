@@ -28,7 +28,8 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     throw new TypeError('createAtmosphere requires scene, camera, and renderer.');
   }
 
-  const random = mulberry32(seed);
+  // Fresh random seed on every load, so the floating languages change each visit.
+  const random = mulberry32((Math.random() * 0xffffffff) >>> 0);
   const isHigh = quality !== 'low';
   const group = new THREE.Group();
   group.name = 'Atmosphere';
@@ -138,7 +139,7 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     // from the rose and caption, then scored against placed neighbours. The
     // best spot wins; if two words still come close, they stay separated by
     // the vertical gap.
-    for (let attempt = 0; attempt < 1600; attempt += 1) {
+    for (let attempt = 0; attempt < 2000; attempt += 1) {
       angle = random() * Math.PI * 2;
       if (keepClear) {
         let delta = Math.abs(angle - HERO_AZIMUTH);
@@ -157,8 +158,8 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
       const vHalf = halfH / p.unitsPerScreen;
 
       // Stay inside the frame, below the header and above the caption.
-      if (Math.abs(p.u) + uHalf > 0.93) continue;
-      if (p.v + vHalf > 0.78 || p.v - vHalf < -0.52) continue;
+      if (Math.abs(p.u) + uHalf > 0.95) continue;
+      if (p.v + vHalf > 0.8 || p.v - vHalf < -0.54) continue;
       // Keep the rose, stem and caption column clear.
       if (Math.abs(p.u) - uHalf * 0.45 < 0.25 && p.v + vHalf > -0.62) continue;
       // Keep the top-left title and top-right hint clear.
@@ -207,22 +208,22 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     phrases.push(sprite);
   }
 
-  const haloCount = isHigh ? 22 : 14;
+  const haloCount = isHigh ? 40 : 22;
   for (let i = 0; i < haloCount; i += 1) {
     addPhrase(entries[i % entries.length], halo, {
-      radiusMin: 5.2, radiusMax: 8.6, yMin: -1.6, yMax: 4.8,
-      heightMin: 0.46, heightMax: 0.9, opacityMin: 0.1, opacityMax: 0.23, bobAmount: 0.1,
+      radiusMin: 5.2, radiusMax: 9.2, yMin: -1.7, yMax: 4.9,
+      heightMin: 0.44, heightMax: 0.88, opacityMin: 0.1, opacityMax: 0.23, bobAmount: 0.1,
     });
   }
 
-  if (isHigh) {
-    for (let i = 0; i < 7; i += 1) {
-      addPhrase(entries[(haloCount + i) % entries.length], group, {
-        radiusMin: 3.3, radiusMax: 4.6, yMin: 0.35, yMax: 3.0,
-        heightMin: 0.8, heightMax: 1.35, opacityMin: 0.06, opacityMax: 0.14,
-        bobAmount: 0.16, foreground: true,
-      });
-    }
+  // Larger, faint foreground phrases fill the open space near the bloom.
+  const foregroundCount = isHigh ? 10 : 4;
+  for (let i = 0; i < foregroundCount; i += 1) {
+    addPhrase(entries[(haloCount + i) % entries.length], group, {
+      radiusMin: 3.3, radiusMax: 4.6, yMin: 0.35, yMax: 3.0,
+      heightMin: 0.8, heightMax: 1.35, opacityMin: 0.06, opacityMax: 0.14,
+      bobAmount: 0.16, foreground: true,
+    });
   }
 
   // Pollen dust.
