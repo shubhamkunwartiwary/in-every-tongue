@@ -211,7 +211,7 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
     motion.setViews(stage.views);
 
     // If the visitor was looking at the full rose (hero or auto-orbit), reframe
-    // it for the new screen. Zoomed-in or panned visitors keep their view.
+    // it for the new screen. Zoomed-in visitors keep their chosen close-up.
     const nearOverview =
       Math.abs(heroDistanceBefore - overviewDistance) / overviewDistance < 0.16 &&
       heroTargetBefore.distanceTo(stage.views.hero.target) < 0.6;
