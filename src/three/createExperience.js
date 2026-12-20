@@ -8,7 +8,6 @@ import { createMotionDirector } from './motion.js';
 
 const FOV = 38;
 const HERO_TARGET_Y = -0.35;
-const CLOSE_TARGET_Y = 1.55;
 
 const clamp = THREE.MathUtils.clamp;
 const damp = (current, target, lambda, delta) =>
@@ -80,8 +79,11 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
   controls.dampingFactor = 0.055;
   controls.rotateSpeed = 0.62;
   controls.zoomSpeed = 0.78;
-  controls.enablePan = false;
-  controls.minDistance = 2.6;
+  controls.enablePan = true;
+  controls.screenSpacePanning = true;
+  controls.panSpeed = 0.85;
+  controls.zoomToCursor = true;
+  controls.minDistance = 0.45;
   controls.minPolarAngle = 0.14;
   controls.maxPolarAngle = 2.02;
   controls.target.set(0, 1.7, 0);
@@ -194,6 +196,7 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
     if (nextWidth === width && nextHeight === height) return;
 
     const heroDistanceBefore = camera.position.distanceTo(controls.target);
+    const heroTargetBefore = controls.target.clone();
     const overviewDistance = stage.distance;
 
     width = nextWidth;
@@ -208,9 +211,10 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
     motion.setViews(stage.views);
 
     // If the visitor was looking at the full rose (hero or auto-orbit), reframe
-    // it for the new screen. Zoomed-in visitors keep their chosen close-up.
+    // it for the new screen. Zoomed-in or panned visitors keep their view.
     const nearOverview =
-      Math.abs(heroDistanceBefore - overviewDistance) / overviewDistance < 0.16;
+      Math.abs(heroDistanceBefore - overviewDistance) / overviewDistance < 0.16 &&
+      heroTargetBefore.distanceTo(stage.views.hero.target) < 0.6;
     if (!lastMotion.introActive && !pointerDown && nearOverview) {
       camera.position.copy(stage.views.hero.position);
       controls.target.copy(stage.views.hero.target);
@@ -228,23 +232,6 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
     lastMotion = motion.update(elapsed, delta, pointer);
 
     controls.update();
-
-    // As the visitor zooms toward the bloom, let the point of focus rise from
-    // the full stem to the flower itself. Move the camera by the same amount as
-    // the target so the zoom distance stays unchanged and the zoom never fights
-    // the focus shift.
-    if (!lastMotion.introActive) {
-      const distance = camera.position.distanceTo(controls.target);
-      const overview = THREE.MathUtils.smoothstep(distance, 5.4, 9.6);
-      const desiredY = THREE.MathUtils.lerp(CLOSE_TARGET_Y, HERO_TARGET_Y, overview);
-      const nextY = damp(controls.target.y, desiredY, 2.1, delta);
-      const shiftY = nextY - controls.target.y;
-      if (Math.abs(shiftY) > 1e-6) {
-        controls.target.y = nextY;
-        camera.position.y += shiftY;
-        controls.update();
-      }
-    }
 
     softPointer.x = damp(softPointer.x, pointer.x, 3.4, delta);
     softPointer.y = damp(softPointer.y, pointer.y, 3.4, delta);
