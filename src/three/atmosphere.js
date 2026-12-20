@@ -58,12 +58,42 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
   const phraseTextures = new Set();
   const phraseMaterials = new Set();
   const phrases = [];
+  const placedByParent = new Map();
   const colors = ['#ffe8ef', '#ffc7da', '#d6ffec'];
 
   const entries = [...LANGUAGES];
   for (let i = entries.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1));
     [entries[i], entries[j]] = [entries[j], entries[i]];
+  }
+
+  // Hero camera frame, used to place every floating phrase in screen space so
+  // words stay inside the view, clear of the rose and clear of each other.
+  const HERO_AZIMUTH = 0.42;
+  const HERO_POLAR = 1.36;
+  const HERO_TARGET_Y = -0.35;
+  const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(19));
+  const HERO_ASPECT = Math.max(0.35, Number.isFinite(camera.aspect) ? camera.aspect : 1.6);
+  const HERO_DISTANCE = Math.max(4.28 / TAN_HALF_FOV, 3.28 / (TAN_HALF_FOV * HERO_ASPECT)) * 1.025;
+  const camPos = new THREE.Vector3(
+    Math.sin(HERO_AZIMUTH) * Math.sin(HERO_POLAR) * HERO_DISTANCE,
+    HERO_TARGET_Y + Math.cos(HERO_POLAR) * HERO_DISTANCE,
+    Math.cos(HERO_AZIMUTH) * Math.sin(HERO_POLAR) * HERO_DISTANCE,
+  );
+  const camForward = new THREE.Vector3(-Math.sin(HERO_AZIMUTH) * Math.sin(HERO_POLAR), -Math.cos(HERO_POLAR), -Math.cos(HERO_AZIMUTH) * Math.sin(HERO_POLAR)).normalize();
+  const camRight = new THREE.Vector3(Math.cos(HERO_AZIMUTH), 0, -Math.sin(HERO_AZIMUTH));
+  const camUp = new THREE.Vector3().crossVectors(camRight, camForward).normalize();
+  const rel = new THREE.Vector3();
+
+  function projectToHero(x, y, z) {
+    rel.set(x - camPos.x, y - camPos.y, z - camPos.z);
+    const depth = Math.max(0.1, rel.dot(camForward));
+    const tanScale = TAN_HALF_FOV * depth;
+    return {
+      u: rel.dot(camRight) / (tanScale * HERO_ASPECT),
+      v: rel.dot(camUp) / tanScale,
+      unitsPerScreen: tanScale,
+    };
   }
 
   function addPhrase(entry, parent, {
@@ -95,21 +125,75 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     phraseMaterials.add(material);
 
     const sprite = new THREE.Sprite(material);
-    // Leave a clean visual corridor for the opening camera and the hero view
-    // (azimuth ~0.42 rad), so floating words frame the rose instead of covering it.
-    const heroAzimuth = 0.42;
+    const placed = placedByParent.get(parent) ?? [];
+    placedByParent.set(parent, placed);
+
     let angle = 0;
-    for (let attempt = 0; attempt < 24; attempt += 1) {
+    let radius = radiusMin;
+    let y = yMin;
+    let height = heightMin;
+    let best = null;
+
+    // Choose a spot in screen space. Every candidate is inside the frame, away
+    // from the rose and caption, then scored against placed neighbours. The
+    // best spot wins; if two words still come close, they stay separated by
+    // the vertical gap.
+    for (let attempt = 0; attempt < 1600; attempt += 1) {
       angle = random() * Math.PI * 2;
-      if (!keepClear) break;
-      let delta = Math.abs(angle - heroAzimuth);
-      delta = Math.min(delta, Math.PI * 2 - delta);
-      if (delta > 0.72) break;
+      if (keepClear) {
+        let delta = Math.abs(angle - HERO_AZIMUTH);
+        delta = Math.min(delta, Math.PI * 2 - delta);
+        if (delta <= 0.72) continue;
+      }
+      radius = radiusMin + random() * (radiusMax - radiusMin);
+      y = yMin + random() * (yMax - yMin);
+      height = heightMin + random() * (heightMax - heightMin);
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      const p = projectToHero(x, y, z);
+      const halfW = height * aspect * 0.5;
+      const halfH = height * 0.5;
+      const uHalf = halfW / (p.unitsPerScreen * HERO_ASPECT);
+      const vHalf = halfH / p.unitsPerScreen;
+
+      // Stay inside the frame, below the header and above the caption.
+      if (Math.abs(p.u) + uHalf > 0.93) continue;
+      if (p.v + vHalf > 0.78 || p.v - vHalf < -0.52) continue;
+      // Keep the rose, stem and caption column clear.
+      if (Math.abs(p.u) - uHalf * 0.45 < 0.25 && p.v + vHalf > -0.62) continue;
+      // Keep the top-left title and top-right hint clear.
+      if (p.v + vHalf > 0.58 && (p.u - uHalf < 0.15 || p.u + uHalf > 0.15)) continue;
+
+      let overlap = 0;
+      for (const other of placed) {
+        const gapU = Math.abs(p.u - other.u) - (uHalf + other.uHalf);
+        const gapV = Math.abs(p.v - other.v) - (vHalf + other.vHalf);
+        if (gapU < 0.025 && gapV < 0.02) {
+          overlap += (0.025 - gapU) * (0.02 - gapV);
+        }
+      }
+
+      const candidate = { angle, radius, y, height, x, z, u: p.u, v: p.v, uHalf, vHalf };
+      if (!best || overlap < best.overlap) best = { ...candidate, overlap };
+      if (overlap === 0) break;
     }
-    const radius = radiusMin + random() * (radiusMax - radiusMin);
-    const y = yMin + random() * (yMax - yMin);
-    const height = heightMin + random() * (heightMax - heightMin);
-    sprite.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+
+    if (!best) {
+      // No free spot in this frame; skip the phrase instead of crowding others.
+      material.dispose();
+      phraseMaterials.delete(material);
+      texture.dispose();
+      phraseTextures.delete(texture);
+      return;
+    }
+
+    angle = best.angle;
+    radius = best.radius;
+    y = best.y;
+    height = best.height;
+    placed.push({ u: best.u, v: best.v, uHalf: best.uHalf, vHalf: best.vHalf });
+
+    sprite.position.set(best.x, y, best.z);
     sprite.scale.set(height * aspect, height, 1);
     sprite.userData = {
       baseX: sprite.position.x,
@@ -126,16 +210,16 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
   const haloCount = isHigh ? 22 : 14;
   for (let i = 0; i < haloCount; i += 1) {
     addPhrase(entries[i % entries.length], halo, {
-      radiusMin: 5.0, radiusMax: 8.8, yMin: -3.2, yMax: 5.2,
-      heightMin: 0.48, heightMax: 1.02, opacityMin: 0.1, opacityMax: 0.23, bobAmount: 0.12,
+      radiusMin: 5.2, radiusMax: 8.6, yMin: -1.6, yMax: 4.8,
+      heightMin: 0.46, heightMax: 0.9, opacityMin: 0.1, opacityMax: 0.23, bobAmount: 0.1,
     });
   }
 
   if (isHigh) {
     for (let i = 0; i < 7; i += 1) {
       addPhrase(entries[(haloCount + i) % entries.length], group, {
-        radiusMin: 2.35, radiusMax: 3.55, yMin: 0.25, yMax: 2.7,
-        heightMin: 0.95, heightMax: 1.7, opacityMin: 0.06, opacityMax: 0.14,
+        radiusMin: 3.3, radiusMax: 4.6, yMin: 0.35, yMax: 3.0,
+        heightMin: 0.8, heightMax: 1.35, opacityMin: 0.06, opacityMax: 0.14,
         bobAmount: 0.16, foreground: true,
       });
     }
@@ -242,7 +326,7 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     const intro = THREE.MathUtils.clamp(Number.isFinite(state?.intro) ? state.intro : 1, 0, 1);
     const bloom = THREE.MathUtils.clamp(Number.isFinite(state?.bloom) ? state.bloom : 1, 0, 1);
 
-    halo.rotation.y += safeDelta * 0.018;
+    halo.rotation.y = Math.sin(safeTime * 0.035) * 0.08;
     particleMaterial.uniforms.uTime.value = safeTime;
 
     const foregroundFade = 1 - smoothstep(0.5, 1, intro);
