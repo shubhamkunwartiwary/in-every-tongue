@@ -172,7 +172,7 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
     color: 0xffffff,
     map: stemTexture,
     transparent: true,
-    opacity: 0.95,
+    opacity: 1,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -181,7 +181,7 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
   materials.add(stemTextMaterial);
   const stemTextGeometry = makeTaperedTubeGeometry(
     stemCurve, tubularSegments, radialSegments,
-    (t) => THREE.MathUtils.lerp(0.093, 0.073, t), STEM_HEIGHT,
+    (t) => THREE.MathUtils.lerp(0.103, 0.083, t), STEM_HEIGHT,
   );
   geometries.add(stemTextGeometry);
   const stemText = new THREE.Mesh(stemTextGeometry, stemTextMaterial);
@@ -196,12 +196,12 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
   leafTexture.needsUpdate = true;
 
   const leafMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x0f4b38,
+    color: 0x115a44,
     roughness: 0.48,
     clearcoat: 0.28,
     clearcoatRoughness: 0.5,
-    emissive: 0x072c20,
-    emissiveIntensity: 0.42,
+    emissive: 0x0a3a29,
+    emissiveIntensity: 0.62,
     side: THREE.DoubleSide,
   });
   materials.add(leafMaterial);
@@ -209,7 +209,7 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
     color: 0xffffff,
     map: leafTexture,
     transparent: true,
-    opacity: 0.95,
+    opacity: 1,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -219,7 +219,7 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
   const veinMaterial = new THREE.LineBasicMaterial({
     color: 0x9fffd4,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.22,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
@@ -274,6 +274,13 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
     textMesh.renderOrder = 2;
     pivot.add(textMesh);
 
+    // The same words on the back, turned so they read correctly from behind.
+    const backTextMesh = new THREE.Mesh(leafGeometry, leafTextMaterial);
+    backTextMesh.position.set(0, 0.16, -0.003);
+    backTextMesh.rotation.y = Math.PI;
+    backTextMesh.renderOrder = 2;
+    pivot.add(backTextMesh);
+
     const veinSource = makeLeafGeometry(spec.length, spec.width, isLow ? 5 : 8, isLow ? 4 : 6);
     const veinGeometry = new THREE.WireframeGeometry(veinSource);
     veinSource.dispose();
@@ -288,12 +295,12 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
 
   // Sepals cupping the base of the bloom.
   const sepalMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x0c4330,
+    color: 0x0f4f3a,
     roughness: 0.46,
     clearcoat: 0.24,
     clearcoatRoughness: 0.5,
-    emissive: 0x082c1f,
-    emissiveIntensity: 0.38,
+    emissive: 0x0a3426,
+    emissiveIntensity: 0.55,
     side: THREE.DoubleSide,
   });
   materials.add(sepalMaterial);
@@ -332,6 +339,12 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
     sepalText.position.z = 0.002;
     sepalText.renderOrder = 2;
     sepalPivot.add(sepalText);
+
+    const sepalBackText = new THREE.Mesh(sepalGeometry, sepalTextMaterial);
+    sepalBackText.position.z = -0.002;
+    sepalBackText.rotation.y = Math.PI;
+    sepalBackText.renderOrder = 2;
+    sepalPivot.add(sepalBackText);
   }
 
   let stemRotationX = 0;
