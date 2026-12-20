@@ -81,7 +81,7 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
   controls.rotateSpeed = 0.62;
   controls.zoomSpeed = 0.78;
   controls.enablePan = false;
-  controls.minDistance = 3.5;
+  controls.minDistance = 2.6;
   controls.minPolarAngle = 0.14;
   controls.maxPolarAngle = 2.02;
   controls.target.set(0, 1.7, 0);
@@ -121,6 +121,7 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
     bloomOpen: true,
     introElapsed: 0,
   };
+  let introElapsedEstimate = 0;
   const pointer = { x: 0, y: 0 };
   const softPointer = { x: 0, y: 0 };
   let pointerDown = false;
@@ -226,16 +227,24 @@ export function createExperience({ canvas, onState, onReady, onFatal }) {
 
     lastMotion = motion.update(elapsed, delta, pointer);
 
+    controls.update();
+
     // As the visitor zooms toward the bloom, let the point of focus rise from
-    // the full stem to the flower itself. Pulling back lowers it again.
+    // the full stem to the flower itself. Move the camera by the same amount as
+    // the target so the zoom distance stays unchanged and the zoom never fights
+    // the focus shift.
     if (!lastMotion.introActive) {
       const distance = camera.position.distanceTo(controls.target);
       const overview = THREE.MathUtils.smoothstep(distance, 5.4, 9.6);
       const desiredY = THREE.MathUtils.lerp(CLOSE_TARGET_Y, HERO_TARGET_Y, overview);
-      controls.target.y = damp(controls.target.y, desiredY, 2.1, delta);
+      const nextY = damp(controls.target.y, desiredY, 2.1, delta);
+      const shiftY = nextY - controls.target.y;
+      if (Math.abs(shiftY) > 1e-6) {
+        controls.target.y = nextY;
+        camera.position.y += shiftY;
+        controls.update();
+      }
     }
-
-    controls.update();
 
     softPointer.x = damp(softPointer.x, pointer.x, 3.4, delta);
     softPointer.y = damp(softPointer.y, pointer.y, 3.4, delta);
