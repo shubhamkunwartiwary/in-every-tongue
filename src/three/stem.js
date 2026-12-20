@@ -138,8 +138,9 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
     new THREE.Vector3(0, -4.3, 0),
     new THREE.Vector3(0.12, -2.8, 0.05),
     new THREE.Vector3(-0.08, -1.2, 0),
-    new THREE.Vector3(0.06, 0.05, 0.02),
-    new THREE.Vector3(0, 0.62, 0),
+    new THREE.Vector3(0.05, 0.7, 0.02),
+    new THREE.Vector3(0.02, 1.2, 0.01),
+    new THREE.Vector3(0, 1.72, 0),
   ], false, 'catmullrom', 0.45);
 
   const stemGeometry = makeTaperedTubeGeometry(
@@ -316,7 +317,8 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
       Math.sin(angle) * 0.9,
     ).normalize();
     const sepalPivot = new THREE.Group();
-    sepalPivot.position.set(Math.cos(angle) * 0.035, 0.48 + STEM_HEIGHT, Math.sin(angle) * 0.035);
+    // World y is the curve y (the rig sits at BASE_Y), so 1.22 cups the bloom base.
+    sepalPivot.position.set(Math.cos(angle) * 0.11, 1.22 + STEM_HEIGHT, Math.sin(angle) * 0.11);
     sepalPivot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
     swayRig.add(sepalPivot);
 
