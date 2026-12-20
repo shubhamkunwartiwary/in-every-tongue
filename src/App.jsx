@@ -56,7 +56,7 @@ function BloomIcon() {
 function ReplayIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" />
         <path d="M5 4.6v4.3h4.3" />
       </g>
