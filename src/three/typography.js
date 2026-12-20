@@ -80,6 +80,7 @@ export function makePetalTexture({ seed = 1, width = 768, height = 1024, ring = 
   const w = canvas.width;
   const h = canvas.height;
 
+  // Deep cherry base, shifting with the ring so each layer reads separately.
   const base = ctx.createLinearGradient(0, 0, w * 0.12, h);
   base.addColorStop(0, ring < 2 ? '#9d2858' : '#8c214b');
   base.addColorStop(0.43, ring < 2 ? '#e3588c' : '#d9467c');
@@ -109,6 +110,7 @@ export function makePetalTexture({ seed = 1, width = 768, height = 1024, ring = 
     ctx.fillRect(0, 0, w, h);
   }
 
+  // Fine silk veins.
   ctx.save();
   ctx.lineCap = 'round';
   for (let i = 0; i < 76; i += 1) {
@@ -129,12 +131,16 @@ export function makePetalTexture({ seed = 1, width = 768, height = 1024, ring = 
   }
   ctx.restore();
 
+  // The words themselves: one column of love letters running up each petal.
+  // Keep the font smaller than the line step so rows never touch or overlap.
   const phrases = shuffledLanguages(random);
-  const lineCount = 24 + Math.floor(random() * 8);
-  const top = h * 0.055;
-  const bottom = h * 0.955;
+  const lineCount = 18 + Math.floor(random() * 5);
+  const top = h * 0.06;
+  const bottom = h * 0.94;
   const lineStep = (bottom - top) / (lineCount - 1);
-  const sideMargin = w * 0.085;
+  const sideMargin = w * 0.1;
+  const maxTextWidth = w - sideMargin * 2;
+  const maxFontSize = Math.max(18, Math.floor(lineStep * 0.76));
 
   ctx.save();
   ctx.beginPath();
@@ -144,22 +150,22 @@ export function makePetalTexture({ seed = 1, width = 768, height = 1024, ring = 
   ctx.textBaseline = 'middle';
 
   for (let i = 0; i < lineCount; i += 1) {
-    const entry = phrases[(i * 3 + ring * 7) % phrases.length];
+    const entry = phrases[(i * 5 + ring * 17) % phrases.length];
     const text = entry.text;
     const weight = random() > 0.7 ? 700 : 500;
     const italic = random() > 0.78;
-    let size = 31 + Math.floor(random() * 19);
+    let size = Math.min(maxFontSize, 28 + Math.floor(random() * 11));
     ctx.font = fontFor(entry, { weight, italic, px: size });
 
-    while (size > 20 && ctx.measureText(text).width > w - sideMargin * 2) {
+    while (size > 16 && ctx.measureText(text).width > maxTextWidth) {
       size -= 1;
       ctx.font = fontFor(entry, { weight, italic, px: size });
     }
-    if (ctx.measureText(text).width > w - sideMargin * 2) continue;
+    if (ctx.measureText(text).width > maxTextWidth) continue;
 
     ctx.globalAlpha = 0.42 + random() * 0.38;
     ctx.fillStyle = random() > 0.42 ? '#fff0f4' : '#ffd6e2';
-    ctx.fillText(text, w / 2, top + i * lineStep, w - sideMargin * 2);
+    ctx.fillText(text, w / 2, top + i * lineStep);
   }
 
   ctx.restore();
@@ -171,26 +177,36 @@ export function makePhraseTexture(
   entry,
   { width = 1024, height = 256, color = '#ffe9f0', weight = 500, italic = false } = {},
 ) {
-  const canvas = makeCanvas(width, height);
-  const ctx = canvas.getContext('2d');
   const phrase = entry?.text ?? '';
-  const maxWidth = canvas.width * 0.88;
-  const maxHeight = canvas.height * 0.7;
-  let size = Math.max(1, Math.floor(maxHeight));
+  const direction = entry?.rtl ? 'rtl' : 'ltr';
+  const maxWidth = width * 0.82;
+  const maxHeight = height * 0.64;
+  let size = Math.max(1, Math.floor(maxHeight / 1.15));
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.direction = entry?.rtl ? 'rtl' : 'ltr';
-
+  // Measure on a probe canvas so the final texture can be cropped tight to the
+  // words. This removes the empty side margins and keeps the spacing between
+  // floating words even.
+  const probe = makeCanvas(8, 8).getContext('2d');
+  probe.textAlign = 'center';
+  probe.textBaseline = 'middle';
+  probe.direction = direction;
   while (size > 8) {
-    ctx.font = fontFor(entry, { weight, italic, px: size });
-    if (ctx.measureText(phrase).width <= maxWidth && size * 1.15 <= maxHeight) break;
+    probe.font = fontFor(entry, { weight, italic, px: size });
+    if (probe.measureText(phrase).width <= maxWidth) break;
     size -= 1;
   }
+  probe.font = fontFor(entry, { weight, italic, px: size });
+  const measured = Math.min(maxWidth, probe.measureText(phrase).width);
+  const paddedWidth = Math.min(width * 1.4, Math.max(96, Math.ceil(measured + height * 0.44)));
 
+  const canvas = makeCanvas(paddedWidth, height);
+  const ctx = canvas.getContext('2d');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.direction = direction;
   ctx.font = fontFor(entry, { weight, italic, px: size });
   ctx.fillStyle = color;
-  ctx.fillText(phrase, canvas.width / 2, canvas.height / 2, maxWidth);
+  ctx.fillText(phrase, canvas.width / 2, canvas.height / 2);
 
   return { texture: makeTexture(canvas), aspect: canvas.width / canvas.height };
 }
@@ -201,7 +217,7 @@ export function makeStemTexture({ seed = 1, width = 2048, height = 256 } = {}) {
   const ctx = canvas.getContext('2d');
   const random = mulberry32(seed);
   const phrases = shuffledLanguages(random);
-  const margin = 22;
+  const margin = 30;
   const rowHeight = (canvas.height - margin * 2) / 3;
 
   ctx.textAlign = 'center';
@@ -213,30 +229,37 @@ export function makeStemTexture({ seed = 1, width = 2048, height = 256 } = {}) {
 
     while (cursor < canvas.width - margin) {
       const entry = phrases[index % phrases.length];
-      const px = 25 + Math.floor(random() * 13);
       const weight = random() > 0.65 ? 700 : 500;
       const italic = random() > 0.7;
-      const maxWidth = Math.min(460, canvas.width - margin - cursor);
+      const maxWidth = Math.min(430, canvas.width - margin - cursor);
+      if (maxWidth < 40) break;
+      // Shrink the font to fit the lane instead of squeezing the letters together.
+      let px = 24 + Math.floor(random() * 12);
+      let phraseWidth = 0;
       ctx.font = fontFor(entry, { weight, italic, px });
-      const phraseWidth = ctx.measureText(entry.text).width;
-      const advance = Math.min(phraseWidth, maxWidth);
-      if (advance < 24) break;
+      phraseWidth = ctx.measureText(entry.text).width;
+      while (px > 14 && phraseWidth > maxWidth) {
+        px -= 1;
+        ctx.font = fontFor(entry, { weight, italic, px });
+        phraseWidth = ctx.measureText(entry.text).width;
+      }
+      if (phraseWidth > maxWidth) { index += 1; cursor += 18; continue; }
 
       ctx.save();
       ctx.globalAlpha = 0.42 + random() * 0.5;
       ctx.fillStyle = '#c4ffe0';
-      const cx = cursor + advance / 2;
+      const cx = cursor + phraseWidth / 2;
       const cy = margin + row * rowHeight + rowHeight / 2;
       if (random() > 0.82) {
         ctx.translate(cx, cy);
         ctx.rotate(Math.PI);
-        ctx.fillText(entry.text, 0, 0, advance);
+        ctx.fillText(entry.text, 0, 0);
       } else {
-        ctx.fillText(entry.text, cx, cy, advance);
+        ctx.fillText(entry.text, cx, cy);
       }
       ctx.restore();
 
-      cursor += advance + 22 + random() * 42;
+      cursor += phraseWidth + 28 + random() * 34;
       index += 1;
     }
   }
@@ -250,35 +273,44 @@ export function makeLeafTexture({ seed = 1, width = 256, height = 1024 } = {}) {
   const ctx = canvas.getContext('2d');
   const random = mulberry32(seed);
   const phrases = shuffledLanguages(random);
-  const margin = 24;
-  const columns = [canvas.width * 0.25, canvas.width * 0.5, canvas.width * 0.75];
+  const margin = 34;
+  const columns = [canvas.width * 0.24, canvas.width * 0.5, canvas.width * 0.76];
 
   for (let column = 0; column < columns.length; column += 1) {
-    let cursor = margin + random() * 48;
+    let cursor = margin + random() * 28;
     let index = column * 7;
 
     while (cursor < canvas.height - margin) {
       const entry = phrases[index % phrases.length];
-      const px = 22 + Math.floor(random() * 12);
       const weight = random() > 0.65 ? 700 : 500;
       const italic = random() > 0.76;
+      const maxRun = Math.min(canvas.height * 0.46, canvas.height - margin - cursor, canvas.width - 34);
+      if (maxRun < 36) break;
+
+      // Shrink the font to fit the leaf column rather than compressing the word.
+      let px = 20 + Math.floor(random() * 10);
+      let measured = 0;
       ctx.font = fontFor(entry, { weight, italic, px });
-      const measured = ctx.measureText(entry.text).width;
-      const maxRun = Math.min(canvas.height * 0.5, canvas.height - margin - cursor, canvas.width - 26);
-      if (maxRun < 30) break;
+      measured = ctx.measureText(entry.text).width;
+      while (px > 12 && measured > maxRun) {
+        px -= 1;
+        ctx.font = fontFor(entry, { weight, italic, px });
+        measured = ctx.measureText(entry.text).width;
+      }
+      if (measured > maxRun) { index += 1; cursor += 16; continue; }
 
       ctx.save();
-      ctx.translate(columns[column], cursor + maxRun / 2);
+      ctx.translate(columns[column], cursor + measured / 2);
       ctx.rotate(random() > 0.5 ? Math.PI / 2 : -Math.PI / 2);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.direction = entry.rtl ? 'rtl' : 'ltr';
       ctx.globalAlpha = 0.5 + random() * 0.42;
       ctx.fillStyle = random() > 0.5 ? '#c4ffe0' : '#e4fff1';
-      ctx.fillText(entry.text, 0, 0, Math.min(measured, maxRun));
+      ctx.fillText(entry.text, 0, 0);
       ctx.restore();
 
-      cursor += maxRun + 24 + random() * 30;
+      cursor += measured + 30 + random() * 28;
       index += 1;
     }
   }
