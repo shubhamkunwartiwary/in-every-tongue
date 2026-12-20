@@ -59,7 +59,6 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
   const phraseTextures = new Set();
   const phraseMaterials = new Set();
   const phrases = [];
-  const placedByParent = new Map();
   const colors = ['#ffe8ef', '#ffc7da', '#d6ffec'];
 
   const entries = [...LANGUAGES];
@@ -68,38 +67,8 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     [entries[i], entries[j]] = [entries[j], entries[i]];
   }
 
-  // Hero camera frame, used to place every floating phrase in screen space so
-  // words stay inside the view, clear of the rose and clear of each other.
-  const HERO_AZIMUTH = 0.42;
-  const HERO_POLAR = 1.36;
-  const HERO_TARGET_Y = -0.35;
-  const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(19));
-  const HERO_ASPECT = Math.max(0.35, Number.isFinite(camera.aspect) ? camera.aspect : 1.6);
-  const HERO_DISTANCE = Math.max(4.28 / TAN_HALF_FOV, 3.28 / (TAN_HALF_FOV * HERO_ASPECT)) * 1.025;
-  const camPos = new THREE.Vector3(
-    Math.sin(HERO_AZIMUTH) * Math.sin(HERO_POLAR) * HERO_DISTANCE,
-    HERO_TARGET_Y + Math.cos(HERO_POLAR) * HERO_DISTANCE,
-    Math.cos(HERO_AZIMUTH) * Math.sin(HERO_POLAR) * HERO_DISTANCE,
-  );
-  const camForward = new THREE.Vector3(-Math.sin(HERO_AZIMUTH) * Math.sin(HERO_POLAR), -Math.cos(HERO_POLAR), -Math.cos(HERO_AZIMUTH) * Math.sin(HERO_POLAR)).normalize();
-  const camRight = new THREE.Vector3(Math.cos(HERO_AZIMUTH), 0, -Math.sin(HERO_AZIMUTH));
-  const camUp = new THREE.Vector3().crossVectors(camRight, camForward).normalize();
-  const rel = new THREE.Vector3();
-
-  function projectToHero(x, y, z) {
-    rel.set(x - camPos.x, y - camPos.y, z - camPos.z);
-    const depth = Math.max(0.1, rel.dot(camForward));
-    const tanScale = TAN_HALF_FOV * depth;
-    return {
-      u: rel.dot(camRight) / (tanScale * HERO_ASPECT),
-      v: rel.dot(camUp) / tanScale,
-      unitsPerScreen: tanScale,
-    };
-  }
-
-  function addPhrase(entry, parent, {
-    radiusMin, radiusMax, yMin, yMax, heightMin, heightMax,
-    opacityMin, opacityMax, bobAmount, foreground = false, keepClear = true,
+  function addPhrase(entry, {
+    angle, radius, baseY, height, opacityMin, opacityMax, bobAmount, foreground = false,
   }) {
     const color = colors[Math.floor(random() * colors.length)];
     const result = makePhraseTexture(entry, {
@@ -126,103 +95,53 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     phraseMaterials.add(material);
 
     const sprite = new THREE.Sprite(material);
-    const placed = placedByParent.get(parent) ?? [];
-    placedByParent.set(parent, placed);
-
-    let angle = 0;
-    let radius = radiusMin;
-    let y = yMin;
-    let height = heightMin;
-    let best = null;
-
-    // Choose a spot in screen space. Every candidate is inside the frame, away
-    // from the rose and caption, then scored against placed neighbours. The
-    // best spot wins; if two words still come close, they stay separated by
-    // the vertical gap.
-    for (let attempt = 0; attempt < 2000; attempt += 1) {
-      angle = random() * Math.PI * 2;
-      if (keepClear) {
-        let delta = Math.abs(angle - HERO_AZIMUTH);
-        delta = Math.min(delta, Math.PI * 2 - delta);
-        if (delta <= 0.72) continue;
-      }
-      radius = radiusMin + random() * (radiusMax - radiusMin);
-      y = yMin + random() * (yMax - yMin);
-      height = heightMin + random() * (heightMax - heightMin);
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      const p = projectToHero(x, y, z);
-      const halfW = height * aspect * 0.5;
-      const halfH = height * 0.5;
-      const uHalf = halfW / (p.unitsPerScreen * HERO_ASPECT);
-      const vHalf = halfH / p.unitsPerScreen;
-
-      // Stay inside the frame, below the header and above the caption.
-      if (Math.abs(p.u) + uHalf > 0.95) continue;
-      if (p.v + vHalf > 0.8 || p.v - vHalf < -0.54) continue;
-      // Keep the rose, stem and caption column clear.
-      if (Math.abs(p.u) - uHalf * 0.45 < 0.25 && p.v + vHalf > -0.62) continue;
-      // Keep the top-left title and top-right hint clear.
-      if (p.v + vHalf > 0.58 && (p.u - uHalf < 0.15 || p.u + uHalf > 0.15)) continue;
-
-      let overlap = 0;
-      for (const other of placed) {
-        const gapU = Math.abs(p.u - other.u) - (uHalf + other.uHalf);
-        const gapV = Math.abs(p.v - other.v) - (vHalf + other.vHalf);
-        if (gapU < 0.025 && gapV < 0.02) {
-          overlap += (0.025 - gapU) * (0.02 - gapV);
-        }
-      }
-
-      const candidate = { angle, radius, y, height, x, z, u: p.u, v: p.v, uHalf, vHalf };
-      if (!best || overlap < best.overlap) best = { ...candidate, overlap };
-      if (overlap === 0) break;
-    }
-
-    if (!best) {
-      // No free spot in this frame; skip the phrase instead of crowding others.
-      material.dispose();
-      phraseMaterials.delete(material);
-      texture.dispose();
-      phraseTextures.delete(texture);
-      return;
-    }
-
-    angle = best.angle;
-    radius = best.radius;
-    y = best.y;
-    height = best.height;
-    placed.push({ u: best.u, v: best.v, uHalf: best.uHalf, vHalf: best.vHalf });
-
-    sprite.position.set(best.x, y, best.z);
+    sprite.position.set(Math.cos(angle) * radius, baseY, Math.sin(angle) * radius);
     sprite.scale.set(height * aspect, height, 1);
+    const direction = random() < 0.5 ? -1 : 1;
     sprite.userData = {
-      baseX: sprite.position.x,
-      baseY: y,
+      angle,
+      radius,
+      baseY,
+      height,
       phase: random() * Math.PI * 2,
       bobAmount,
+      // Each phrase circles the flower at its own speed and direction.
+      angularSpeed: direction * (0.02 + random() * 0.035),
+      radiusPulse: 0.12 + random() * 0.2,
       baseOpacity: material.opacity,
       foreground,
     };
-    parent.add(sprite);
+    halo.add(sprite);
     phrases.push(sprite);
   }
 
-  const haloCount = isHigh ? 40 : 22;
+  // Spread the phrases evenly around a cylinder that wraps the whole flower,
+  // so the words fill every side of the space instead of bunching up.
+  const haloCount = isHigh ? 40 : 20;
+  const haloStep = (Math.PI * 2) / haloCount;
+  const haloOffset = random() * Math.PI * 2;
   for (let i = 0; i < haloCount; i += 1) {
-    addPhrase(entries[i % entries.length], halo, {
-      radiusMin: 5.2, radiusMax: 9.2, yMin: -1.7, yMax: 4.9,
-      heightMin: 0.44, heightMax: 0.88, opacityMin: 0.1, opacityMax: 0.23, bobAmount: 0.1,
+    addPhrase(entries[i % entries.length], {
+      angle: haloOffset + i * haloStep + (random() - 0.5) * haloStep * 0.7,
+      radius: 4.3 + random() * 1.8,
+      baseY: -1.6 + random() * 5.6,
+      height: 0.36 + random() * 0.28,
+      opacityMin: 0.1, opacityMax: 0.23, bobAmount: 0.12 + random() * 0.1,
     });
   }
 
-  // Larger, faint foreground phrases fill the open space near the bloom.
-  const foregroundCount = isHigh ? 10 : 4;
+  // Larger, faint phrases closer to the bloom so the cylinder has depth.
+  const foregroundCount = isHigh ? 10 : 6;
+  const foregroundStep = (Math.PI * 2) / foregroundCount;
+  const foregroundOffset = haloOffset + Math.PI / foregroundCount;
   for (let i = 0; i < foregroundCount; i += 1) {
-    addPhrase(entries[(haloCount + i) % entries.length], group, {
-      radiusMin: 3.3, radiusMax: 4.6, yMin: 0.35, yMax: 3.0,
-      heightMin: 0.8, heightMax: 1.35, opacityMin: 0.06, opacityMax: 0.14,
-      bobAmount: 0.16, foreground: true,
+    addPhrase(entries[(haloCount + i) % entries.length], {
+      angle: foregroundOffset + i * foregroundStep + (random() - 0.5) * foregroundStep * 0.7,
+      radius: 3.1 + random() * 0.7,
+      baseY: 0.7 + random() * 2.6,
+      height: 0.56 + random() * 0.24,
+      opacityMin: 0.06, opacityMax: 0.13,
+      bobAmount: 0.16 + random() * 0.1, foreground: true,
     });
   }
 
@@ -327,15 +246,20 @@ export function createAtmosphere({ scene, camera, renderer, quality = 'high', se
     const intro = THREE.MathUtils.clamp(Number.isFinite(state?.intro) ? state.intro : 1, 0, 1);
     const bloom = THREE.MathUtils.clamp(Number.isFinite(state?.bloom) ? state.bloom : 1, 0, 1);
 
-    halo.rotation.y = Math.sin(safeTime * 0.035) * 0.08;
+    halo.rotation.y = 0;
     particleMaterial.uniforms.uTime.value = safeTime;
 
     const foregroundFade = 1 - smoothstep(0.5, 1, intro);
     for (const sprite of phrases) {
       const data = sprite.userData;
-      sprite.position.y = data.baseY + Math.sin(safeTime * 0.35 + data.phase) * data.bobAmount;
+      // Revolve around the flower, breathe in and out, and float up and down.
+      const angle = data.angle + safeTime * data.angularSpeed;
+      const radius = data.radius + Math.sin(safeTime * 0.23 + data.phase) * data.radiusPulse;
+      sprite.position.x = Math.cos(angle) * radius;
+      sprite.position.z = Math.sin(angle) * radius;
+      sprite.position.y = data.baseY + Math.sin(safeTime * 0.35 + data.phase) * data.bobAmount +
+        Math.sin(safeTime * 0.17 + data.phase * 1.7) * data.bobAmount * 0.45;
       if (data.foreground) {
-        sprite.position.x = data.baseX + Math.sin(safeTime * 0.16 + data.phase) * 0.22;
         sprite.material.opacity = data.baseOpacity * foregroundFade;
       } else {
         sprite.material.opacity = data.baseOpacity * (0.88 + 0.12 * Math.sin(safeTime * 0.7 + data.phase));
