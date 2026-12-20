@@ -232,6 +232,7 @@ export default function App() {
       >
         <span>Love has no language,</span>
         <span> yet every language knows how to express it.</span>
+        <span className="caption-sign">I Love you my khuii</span>
       </p>
 
       <div className="actions" style={{ opacity: controlsVisible ? 1 : 0 }}>
