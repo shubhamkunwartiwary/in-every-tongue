@@ -6,6 +6,76 @@ const BASE_Y = -4.3;
 const STEM_HEIGHT = 4.3;
 const clamp01 = (value) => THREE.MathUtils.clamp(Number.isFinite(value) ? value : 0, 0, 1);
 
+// The stem is a little thicker near the bloom so it visibly holds the flower.
+const stemRadiusAt = (t) => 0.082 + 0.048 * t * t;
+const stemTextRadiusAt = (t) => stemRadiusAt(t) + 0.018;
+
+// Green calyx cup that wraps the base of the bloom, in world-like y values.
+const CALYX_RINGS = [
+  [0.105, 1.0],
+  [0.15, 1.032],
+  [0.24, 1.072],
+  [0.35, 1.112],
+  [0.46, 1.16],
+  [0.52, 1.225],
+];
+
+function makeCalyxGeometry(radialSegments) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i < CALYX_RINGS.length; i += 1) {
+    const [radius, y] = CALYX_RINGS[i];
+    for (let j = 0; j <= radialSegments; j += 1) {
+      const angle = (j / radialSegments) * Math.PI * 2;
+      positions.push(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+      uvs.push(j / radialSegments, i / (CALYX_RINGS.length - 1));
+    }
+  }
+  const row = radialSegments + 1;
+  for (let i = 0; i < CALYX_RINGS.length - 1; i += 1) {
+    for (let j = 0; j < radialSegments; j += 1) {
+      const a = i * row + j;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function makeCalyxWireGeometry(radialSegments) {
+  const lines = [];
+  const ringPoint = (ring, j) => {
+    const [radius, y] = CALYX_RINGS[ring];
+    const angle = (j / radialSegments) * Math.PI * 2;
+    return [Math.cos(angle) * radius, y, Math.sin(angle) * radius];
+  };
+  for (let i = 0; i < CALYX_RINGS.length; i += 1) {
+    for (let j = 0; j < radialSegments; j += 1) {
+      lines.push(...ringPoint(i, j), ...ringPoint(i, j + 1));
+    }
+  }
+  const spokes = 12;
+  for (let s = 0; s < spokes; s += 1) {
+    const j = Math.round((s / spokes) * radialSegments);
+    for (let i = 0; i < CALYX_RINGS.length - 1; i += 1) {
+      lines.push(...ringPoint(i, j), ...ringPoint(i + 1, j));
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function makeTaperedTubeGeometry(curve, tubularSegments, radialSegments, radiusAt, yOffset = 0) {
   const frames = curve.computeFrenetFrames(tubularSegments, false);
   const positions = [];
@@ -145,7 +215,7 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
 
   const stemGeometry = makeTaperedTubeGeometry(
     stemCurve, tubularSegments, radialSegments,
-    (t) => THREE.MathUtils.lerp(0.085, 0.065, t), STEM_HEIGHT,
+    stemRadiusAt, STEM_HEIGHT,
   );
   geometries.add(stemGeometry);
   const stemMaterial = new THREE.MeshPhysicalMaterial({
@@ -181,7 +251,7 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
   materials.add(stemTextMaterial);
   const stemTextGeometry = makeTaperedTubeGeometry(
     stemCurve, tubularSegments, radialSegments,
-    (t) => THREE.MathUtils.lerp(0.103, 0.083, t), STEM_HEIGHT,
+    stemTextRadiusAt, STEM_HEIGHT,
   );
   geometries.add(stemTextGeometry);
   const stemText = new THREE.Mesh(stemTextGeometry, stemTextMaterial);
@@ -293,7 +363,30 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
     leafPivots.push({ pivot, baseRotation, phase: spec.phase });
   }
 
-  // Sepals cupping the base of the bloom.
+  // Green calyx cup at the stem top that wraps the base of the bloom. The red
+  // heart sits inside it, so the flower reads as part of the stem.
+  const calyxGeometry = makeCalyxGeometry(radialSegments);
+  geometries.add(calyxGeometry);
+  const calyx = new THREE.Mesh(calyxGeometry, leafMaterial);
+  calyx.name = 'Calyx cup';
+  calyx.position.y = STEM_HEIGHT;
+  swayRig.add(calyx);
+  const calyxText = new THREE.Mesh(calyxGeometry, leafTextMaterial);
+  calyxText.name = 'Calyx mint type';
+  calyxText.position.y = STEM_HEIGHT;
+  calyxText.scale.set(1.015, 1, 1.015);
+  calyxText.renderOrder = 2;
+  swayRig.add(calyxText);
+  const calyxWireGeometry = makeCalyxWireGeometry(radialSegments);
+  geometries.add(calyxWireGeometry);
+  const calyxWire = new THREE.LineSegments(calyxWireGeometry, veinMaterial);
+  calyxWire.name = 'Calyx mesh';
+  calyxWire.position.y = STEM_HEIGHT;
+  calyxWire.scale.set(1.03, 1, 1.03);
+  calyxWire.renderOrder = 3;
+  swayRig.add(calyxWire);
+
+  // Sepals splay out from the calyx rim under the bloom.
   const sepalMaterial = new THREE.MeshPhysicalMaterial({
     color: 0x0f4f3a,
     roughness: 0.46,
@@ -319,18 +412,18 @@ export function createStem({ seed = 11, quality = 'high' } = {}) {
   for (let i = 0; i < 5; i += 1) {
     const angle = (i / 5) * Math.PI * 2 + 0.24;
     const direction = new THREE.Vector3(
-      Math.cos(angle) * 0.9,
-      0.42 + 0.04 * Math.sin(angle * 2),
-      Math.sin(angle) * 0.9,
+      Math.cos(angle) * 0.93,
+      0.34 + 0.05 * Math.sin(angle * 2),
+      Math.sin(angle) * 0.93,
     ).normalize();
     const sepalPivot = new THREE.Group();
-    // World y is the curve y (the rig sits at BASE_Y), so 1.22 cups the bloom base.
-    sepalPivot.position.set(Math.cos(angle) * 0.11, 1.22 + STEM_HEIGHT, Math.sin(angle) * 0.11);
+    // World y is the curve y (the rig sits at BASE_Y). The rim sits at y 1.21.
+    sepalPivot.position.set(Math.cos(angle) * 0.5, 1.21 + STEM_HEIGHT, Math.sin(angle) * 0.5);
     sepalPivot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
     swayRig.add(sepalPivot);
 
-    const length = 0.72 + 0.06 * Math.sin(i * 2.1);
-    const sepalGeometry = makeLeafGeometry(length, 0.22, isLow ? 7 : 10, isLow ? 5 : 7);
+    const length = 0.82 + 0.08 * Math.sin(i * 2.1);
+    const sepalGeometry = makeLeafGeometry(length, 0.3, isLow ? 8 : 12, isLow ? 6 : 8);
     geometries.add(sepalGeometry);
     const sepal = new THREE.Mesh(sepalGeometry, sepalMaterial);
     sepalPivot.add(sepal);
